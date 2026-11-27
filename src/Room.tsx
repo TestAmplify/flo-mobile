@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import {
   AudioSession,
@@ -170,6 +170,10 @@ function Inside({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [sheet, setSheet] = useState<"recording" | "guests" | "leave" | null>(null);
+  useEffect(()=>{
+    const subscription=BackHandler.addEventListener("hardwareBackPress",()=>{setSheet("leave");return true;});
+    return ()=>subscription.remove();
+  },[]);
   const [focused, setFocused] = useState<string>();
   const lock = useRef(false);
   const control = poll.value,

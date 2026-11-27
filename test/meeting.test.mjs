@@ -60,6 +60,9 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
           user: { name: "Maya Rivera" },
           workspace: { name: "Forma Studio", workspaceMode: "flo_standalone" },
         };
+      case "/flo/moments": return [];
+      case "/flo/booking-settings": return {profile:null};
+      case "/flo/booking-settings/this-week": return {bookings:[],total:0,timeZone:"America/Chicago"};
       case "/flo/meetings?organizer=1":
         return [meeting];
       case "/flo/meetings/meeting-leo/media/join":
@@ -176,6 +179,7 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
     ].map((k) => [k, k]),
   );
   const mocks = {
+    "react-native-webview": {WebView:"WebView"},
     "@expo/vector-icons/Ionicons": "Icon",
     "expo-keep-awake": {
       useKeepAwake() {
@@ -188,6 +192,7 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
     "react-native": {
       ...hosts,
       Platform: { OS: "ios" },
+      BackHandler: { addEventListener: () => ({ remove() {} }) },
       StyleSheet: { create: (v) => v, absoluteFill: {} },
       Modal: "Modal",
     },
@@ -231,6 +236,7 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
   function load(name) {
     if (name in mocks) return mocks[name];
     if (name.endsWith(".png")) return 1;
+    if (name.endsWith("walkthrough.json")) return "<html></html>";
     if (!name.startsWith("./")) return require(name);
     if (cache.has(name)) return cache.get(name);
     const base = new URL("../src/" + name.slice(2), import.meta.url);
@@ -281,6 +287,21 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
     await edit("Password", "test");
     await press("Sign in");
     assert.equal(persisted, "fake-host");
+    await press("Open account menu");
+    await press("Moments");
+    await press("Back to Home");
+    await press("Design walkthrough");
+    assert.equal(tree.root.findAllByType("WebView").length,1);
+    await press("Exit demo");
+    await press("Ask Flo");
+    await press("Who booked this week?");
+    assert.ok(calls.includes("/flo/booking-settings/this-week"));
+    await press("Meetings");
+    await press("Calendar");
+    await press("Next month");
+    await press("Upcoming");
+    await press("Booking page");
+    await press("Back to Meetings");
     await press("Enter room early");
     assert.equal(awakeRooms, 0);
     assert.deepEqual(tree.root.findAllByType("Switch").map(n => n.props.value), [false, false]);

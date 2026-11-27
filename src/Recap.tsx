@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Client, Meeting, message, pathFor, useResource } from "./api";
-import { Page, Action, Field, Notice, s } from "./ui";
+import { Page, Brand, Action, Field, Notice, s } from "./ui";
 type Outcome = {
   _id: string;
   captureId: string;
@@ -28,11 +28,13 @@ export function AfterMeeting({
   meeting,
   back,
   initialFollow = false,
+  outcomeId,
 }: {
   api: Client;
   meeting: Meeting;
   back: () => void;
   initialFollow?: boolean;
+  outcomeId?: string;
 }) {
   const [screen, setScreen] = useState<"recap" | "edit" | "sent" | "follow">(
     initialFollow ? "follow" : "recap",
@@ -92,18 +94,32 @@ export function AfterMeeting({
       : (receipt.value?.emails[0] ?? sent?.emails[0]);
   return (
     <Page>
-      <Action
-        secondary
-        label={screen === "edit" ? "Back to recap" : "Back to Meetings"}
-        onPress={screen === "edit" ? () => setScreen("recap") : back}
-      />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={screen === "edit" ? () => setScreen("recap") : back}
+          style={{ paddingVertical: 12 }}
+        >
+          <Text style={s.label}>
+            {screen === "edit" ? "‹  Recap" : "‹  Back"}
+          </Text>
+        </Pressable>
+        <Brand />
+      </View>
       <Text style={s.label}>{meeting.title}</Text>
       <Text style={s.title}>
         {
           {
             recap: "Recap & actions",
             edit: "Review & send",
-            sent: "Guest recap",
+            sent: "Guest email",
             follow: "Follow-ups",
           }[screen]
         }
@@ -114,6 +130,7 @@ export function AfterMeeting({
       {screen === "recap" && (
         <>
           <View style={[s.card, s.feature]}>
+            {!!summary && <Text style={s.label}>Captured draft</Text>}
             <Text style={s.heading}>Meeting notes</Text>
             <Text style={s.text}>
               {summary ||
@@ -178,6 +195,8 @@ export function AfterMeeting({
                   followups: items,
                 });
                 priorReceipt.current = receipt.value;
+                setNotes(summary);
+                setActions(items);
                 setSent(result);
                 receipt.refresh();
                 setScreen("sent");
@@ -197,52 +216,76 @@ export function AfterMeeting({
                   : "Queued for delivery"}
             </Text>
             <Text style={s.text}>{sent?.recipient}</Text>
+            {!!notes && (
+              <>
+                <Text style={s.label}>Meeting notes</Text>
+                <Text style={s.text}>{notes}</Text>
+              </>
+            )}
+            {!!actions && (
+              <>
+                <Text style={s.label}>Follow-ups</Text>
+                <Text style={s.text}>{actions}</Text>
+              </>
+            )}
           </View>
           <Action label="View follow-ups" onPress={() => setScreen("follow")} />
         </>
       )}
       {screen === "follow" && (
         <>
+          {!!outcomeId && (
+            <Action
+              secondary
+              label="View meeting recap"
+              onPress={() => setScreen("recap")}
+            />
+          )}
           {!records ? (
             <Text style={s.meta}>Loading follow-ups…</Text>
           ) : !steps.length ? (
             <Text style={s.meta}>No captured follow-ups yet.</Text>
           ) : (
-            steps.map((o) => (
-              <View style={s.card} key={o._id}>
-                <Text style={s.heading}>{o.title}</Text>
-                <Text style={s.meta}>
-                  {o.status === "resolved" || o.workStatus === "done"
-                    ? "Done"
-                    : o.dueDate
-                      ? "Due " + new Date(o.dueDate).toLocaleDateString()
-                      : "No due date"}
-                </Text>
-                {o.meetingReview?.status === "suggested" &&
-                  !o.taskologicWorkId &&
-                  !["resolved", "archived"].includes(o.status) && (
-                    <Action
-                      secondary
-                      label="Mark done"
-                      disabled={busy}
-                      onPress={() =>
-                        void run(async () => {
-                          await api(
-                            captures +
-                              "/" +
-                              encodeURIComponent(o.captureId) +
-                              "/outcomes/" +
-                              encodeURIComponent(o._id) +
-                              "/review",
-                            { action: "resolve" },
-                          );
-                          data.refresh();
-                        })
-                      }
-                    />
-                  )}
-              </View>
-            ))
+            steps
+              .filter((o) => !outcomeId || o._id === outcomeId)
+              .map((o) => (
+                <View style={[s.card, s.feature]} key={o._id}>
+                  <Text style={s.label}>
+                    {o.status === "resolved" ? "Completed" : "Open follow-up"}
+                  </Text>
+                  <Text style={s.heading}>{o.title}</Text>
+                  <Text style={s.meta}>
+                    {o.status === "resolved" || o.workStatus === "done"
+                      ? "Done"
+                      : o.dueDate
+                        ? "Due " + new Date(o.dueDate).toLocaleDateString()
+                        : "No due date"}
+                  </Text>
+                  {o.meetingReview?.status === "suggested" &&
+                    !o.taskologicWorkId &&
+                    !["resolved", "archived"].includes(o.status) && (
+                      <Action
+                        secondary
+                        label="Mark done"
+                        disabled={busy}
+                        onPress={() =>
+                          void run(async () => {
+                            await api(
+                              captures +
+                                "/" +
+                                encodeURIComponent(o.captureId) +
+                                "/outcomes/" +
+                                encodeURIComponent(o._id) +
+                                "/review",
+                              { action: "resolve" },
+                            );
+                            data.refresh();
+                          })
+                        }
+                      />
+                    )}
+                </View>
+              ))
           )}
         </>
       )}

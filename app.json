@@ -31,7 +31,11 @@
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/flo-adaptive.png",
+        "backgroundColor": "#F3EDFA"
+      }
     },
     "plugins": [
       "expo-secure-store",
@@ -41,6 +45,14 @@
         {
           "cameraPermission": "Allow Flo to use the camera when you turn video on.",
           "microphonePermission": "Allow Flo to use the microphone when you unmute."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF8F5",
+          "image": "./assets/flo-waveform.png",
+          "imageWidth": 96
         }
       ]
     ],
