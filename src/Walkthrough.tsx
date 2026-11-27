@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { BackHandler, Pressable, Text, View } from "react-native";
+import { BackHandler, Pressable, StatusBar, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { ink, s } from "./ui";
@@ -24,6 +24,7 @@ export function Walkthrough({ exit }: { exit: () => void }) {
   }, []);
   return (
     <SafeAreaView style={s.page}>
+      <StatusBar barStyle="dark-content" />
       <View
         style={{
           flexDirection: "row",
