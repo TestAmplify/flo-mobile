@@ -14,14 +14,14 @@ class ConnectionError extends Error {
     super("Couldn’t connect to Flo. Check your connection and try again.", { cause });
   }
 }
-export type Client = <T>(path: string, body?: unknown) => Promise<T>;
+export type Client = <T>(path: string, body?: unknown, method?: "PUT" | "PATCH") => Promise<T>;
 export function client(token?: string): Client {
-  return async (path, body) => {
+  return async (path, body, method) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 25000);
     try {
       const response = await fetch(origin + path, {
-        method: body === undefined ? "GET" : "POST",
+        method: method ?? (body === undefined ? "GET" : "POST"),
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: "Bearer " + token } : {}),
@@ -48,6 +48,7 @@ export type Meeting = {
   title: string;
   startTime: string;
   bookingManaged?: boolean;
+  endTime?: string | null;
   mediaProvider?: string;
   recordingMode?: string;
   callMode?: string;
@@ -63,7 +64,7 @@ export type UserContext = {
   user: { name?: string; firstName?: string; email: string };
   workspace: { name: string; workspaceMode: string };
 };
-export const pathFor = (m: Meeting) =>
+export const pathFor = (m: Pick<Meeting, "_id">) =>
   "/flo/meetings/" + encodeURIComponent(m._id);
 export const history = (m: Meeting) =>
   ["ended", "past", "cancelled", "missed"].includes(m.organizer?.state ?? "");

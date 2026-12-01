@@ -1,10 +1,8 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Linking,
   Pressable,
-  Share,
   Text,
   View,
 } from "react-native";
@@ -13,81 +11,8 @@ import { Client, Meeting, UserContext, message, useResource } from "./api";
 import { Action, Notice, ink, lilac, purple, s } from "./ui";
 import { AccountPage, LinkRow } from "./Navigation";
 
-export function BookingPage({
-  api,
-  workspace,
-}: {
-  api: Client;
-  workspace: string;
-}) {
-  type Profile = {
-    name: string;
-    url: string;
-    enabled: boolean;
-    qrImage: string;
-  };
-  const result = useResource(
-    useCallback(
-      () => api<{ profile: Profile | null }>("/flo/booking-settings"),
-      [api],
-    ),
-  );
-  const [error, setError] = useState("");
-  const profile = result.value?.profile;
-  async function open(share: boolean) {
-    if (!profile?.enabled || !profile.url.startsWith("https://")) return;
-    try {
-      if (share) await Share.share({ message: profile.url });
-      else await Linking.openURL(profile.url);
-    } catch (e) {
-      setError(message(e));
-    }
-  }
-  return (
-    <>
-      <Text style={s.title}>Booking page</Text>
-      <Text style={s.meta}>Share your availability with a guest.</Text>
-      <Notice>{result.error || error}</Notice>
-      {result.error && (
-        <Action secondary label="Retry" onPress={result.refresh} />
-      )}
-      {!result.value && !result.error && <ActivityIndicator />}
-      {result.value && (
-        <View
-          style={[
-            s.card,
-            s.feature,
-            { alignItems: "center", paddingVertical: 26 },
-          ]}
-        >
-          {profile?.enabled && profile.qrImage && (
-            <Image
-              source={{ uri: profile.qrImage }}
-              style={{ width: 156, height: 156 }}
-              accessibilityLabel="Scan to book a meeting"
-            />
-          )}
-          <Text style={s.heading}>{profile?.name || workspace}</Text>
-          <Text style={s.meta}>
-            {profile?.enabled
-              ? workspace + " · 30 minutes"
-              : "Your booking page is private."}
-          </Text>
-        </View>
-      )}
-      {profile?.enabled && (
-        <>
-          <Action label="Share link" onPress={() => void open(true)} />
-          <Action
-            secondary
-            label="Open booking page"
-            onPress={() => void open(false)}
-          />
-        </>
-      )}
-    </>
-  );
-}
+export { BookingPage } from "./BookingPage";
+
 type Item = {
   _id: string;
   title: string;

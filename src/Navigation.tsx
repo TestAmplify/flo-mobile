@@ -224,7 +224,8 @@ export function FilterBar<T extends string>({
     <View
       style={{
         flexDirection: "row",
-        gap: 20,
+        columnGap: 16,
+        flexWrap: "wrap",
         borderBottomWidth: 1,
         borderColor: "#dfd9e1",
       }}

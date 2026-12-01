@@ -32,6 +32,8 @@ import { RoomSetup, type RoomDevices } from "./RoomView";
 import { AfterMeeting } from "./Recap";
 import { Action, Brand, Field, Notice, Page, ink, lilac, s } from "./ui";
 
+import { BookingManagement, type Appointment, readAppointments } from "./BookingManagement";
+import { TeamInvitations } from "./TeamInvitations";
 import { Walkthrough } from "./Walkthrough";
 import { Ask } from "./Ask";
 import { BookingPage, AccountContent, Calendar } from "./WorkspaceViews";
@@ -185,11 +187,11 @@ function Workspace({
   logout: () => Promise<void>;
 }) {
   const [section, setSection] = useState<Section>("Home");
-  const [tab, setTab] = useState<"Upcoming" | "Calendar" | "History">(
+  const [tab, setTab] = useState<"Upcoming" | "Calendar" | "History" | "Invitations">(
       "Upcoming",
     ),
     [screen, setScreen] = useState<
-      "list" | "setup" | "room" | "recap" | "follow"
+      "list" | "manage" | "setup" | "room" | "recap" | "follow"
     >("list");
   const [drawer, setDrawer] = useState(false),
     [panel, setPanel] = useState<AccountPage | "Booking page">();
@@ -205,9 +207,9 @@ function Workspace({
   const lock = useRef(false);
   const api = useMemo<Client>(() => {
     const call = client(session.token);
-    return async <T,>(path: string, body?: unknown) => {
+    return async <T,>(path: string, body?: unknown, method?: "PUT" | "PATCH") => {
       try {
-        return await call<T>(path, body);
+        return await call<T>(path, body, method);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) await logout();
         throw e;
@@ -218,6 +220,16 @@ function Workspace({
     useCallback(() => api<Meeting[]>("/flo/meetings?organizer=1"), [api]),
     15000,
   );
+  const [appointment, setAppointment] = useState<Appointment>();
+  const showManagement = section === "Meetings" && tab === "Upcoming" && screen === "list" && !panel;
+  const upcomingKey = showManagement
+    ? list.value?.filter((m) => m.bookingManaged && !history(m))
+        .map((m) => m._id + "/" + m.startTime + "/" + m.organizer?.state).join(",")
+    : "";
+  const appointments = useResource(useCallback(
+    () => upcomingKey ? readAppointments(api) : Promise.resolve([]),
+    [api, upcomingKey],
+  ));
   const back = () => {
     setJoin(undefined);
     setSelected(undefined);
@@ -271,6 +283,9 @@ function Workspace({
     });
     return () => sub.remove();
   }, [screen, panel, section, list.refresh]);
+  if (selected && screen === "manage" && appointment)
+    return <BookingManagement key={selected._id} api={api} meeting={selected}
+      initial={appointment} refreshMeetings={list.refresh} back={back} />;
   if (selected && screen === "room" && join)
     return (
       <MeetingRoom
@@ -338,6 +353,9 @@ function Workspace({
       : m.organizer?.canPrepare
         ? "Enter room early"
         : "Join room";
+    const manageable = showManagement && !ended
+      ? appointments.value?.find((a) => a.id === m._id && a.canChange && a.status === "confirmed")
+      : undefined;
     return (
       <View key={m._id} style={[s.card, index === 0 && !ended && s.feature]}>
         <Text style={s.label}>
@@ -358,6 +376,13 @@ function Workspace({
         )}
         {!ended && available && (
           <Action label={label} onPress={() => choose(m, "setup")} />
+        )}
+        {manageable && (
+          <Action label="Manage booking" secondary onPress={() => {
+            setAppointment(manageable);
+            setSelected(m);
+            setScreen("manage");
+          }} />
         )}
         {!ended && !available && (
           <Text style={s.meta}>
@@ -451,6 +476,11 @@ function Workspace({
         {panel === "Booking page" ? (
           <BookingPage api={api} workspace={session.context.workspace.name} />
         ) : panel ? (
+          <>
+          {panel === "Notifications" && <LinkRow title="Team invitations" onPress={() => {
+            navigate("Meetings");
+            setTab("Invitations");
+          }} />}
           <AccountContent
             key={panel}
             page={panel}
@@ -458,6 +488,7 @@ function Workspace({
             api={api}
             meetings={meetings}
           />
+          </>
         ) : section === "Ask Flo" ? (
           <Ask api={api} />
         ) : section === "Meetings" ? (
@@ -471,12 +502,18 @@ function Workspace({
             </Text>
             <Text style={s.title}>Meetings</Text>
             <FilterBar
-              items={["Upcoming", "Calendar", "History"] as const}
+              items={["Upcoming", "Calendar", "Invitations", "History"] as const}
               value={tab}
               select={setTab}
             />
-            {resources}
-            {tab === "Calendar" ? (
+            {tab !== "Invitations" && resources}
+            {showManagement && appointments.error && <>
+              <Notice>{appointments.error}</Notice>
+              <Action secondary label="Reload booking controls" onPress={appointments.refresh} />
+            </>}
+            {tab === "Invitations" ? (
+              <TeamInvitations api={api} open={(m) => choose(m, "setup")} />
+            ) : tab === "Calendar" ? (
               <Calendar meetings={bookings} renderMeeting={meetingCard} />
             ) : (tab === "History" ? past : upcoming).length ? (
               (tab === "History" ? past : upcoming).map(meetingCard)

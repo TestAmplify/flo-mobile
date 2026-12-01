@@ -9,7 +9,7 @@ import renderer, { act } from "react-test-renderer";
 const require = createRequire(import.meta.url);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-test("Maya rejoins muted, records from the call controls, admits Leo and reviews the recap", async () => {
+test("Maya creates and publishes a booking page, sets weekly hours, manages a time, and completes the booked meeting", async () => {
   const meeting = {
     _id: "meeting-leo",
     title: "Design review with Leo",
@@ -51,7 +51,15 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
       },
     ],
   };
-  const route = (path, body) => {
+  const replacement = new Date(Date.now() + 3 * 86400000).toISOString();
+  const bookingId = "future-appointment";
+  let appointment = { id: bookingId, revision: 1, guestEmail: "guest@example.test", startTime: new Date(Date.now() + 2 * 86400000).toISOString(), slots: [replacement], canChange: true, status: "confirmed" };
+  const invites = ["Design sync", "Staff review"].map((title, i) => ({
+    _id: "invited-" + i, title, startTime: replacement, read: false,
+  }));
+  let bookingProfile = null;
+  let slotWrites = 0;
+  const route = (path, body, method) => {
     switch (path) {
       case "/auth/login":
         return { access_token: "fake-host" };
@@ -61,10 +69,54 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
           workspace: { name: "Forma Studio", workspaceMode: "flo_standalone" },
         };
       case "/flo/moments": return [];
-      case "/flo/booking-settings": return {profile:null};
+      case "/flo/meetings/access-options": return {recordingAvailable:false};
+      case "/flo/booking-settings":
+        if (method === "GET") return {profile:bookingProfile};
+        assert.equal(method, "PUT");
+        bookingProfile = {slots:[], weeklyHours:[], url:"https://example.test/book/maya-studio", ...bookingProfile, ...body};
+        return bookingProfile;
+      case "/flo/booking-settings/slots": {
+        assert.ok(body.timeZone);
+        if (body.action === "weekly") {
+          assert.equal(method, "POST");
+          bookingProfile.weeklyZone = body.timeZone;
+          bookingProfile.weeklyHours = body.ranges;
+        } else if (body.action === "add") {
+          slotWrites++;
+          if (slotWrites === 1) throw new Error("That time is no longer available.");
+          bookingProfile.slots = [body.startTime];
+        } else {
+          assert.equal(body.action, "remove");
+          assert.deepEqual(bookingProfile.slots, [body.startTime]);
+          bookingProfile.slots = [];
+        }
+        return bookingProfile;
+      }
       case "/flo/booking-settings/this-week": return {bookings:[],total:0,timeZone:"America/Chicago"};
       case "/flo/meetings?organizer=1":
-        return [meeting];
+        return [meeting, { _id: bookingId, bookingManaged: true, title: "Guest appointment", startTime: appointment.startTime,
+          organizer: { state: appointment.status === "confirmed" ? "scheduled" : "cancelled" } }];
+      case "/flo/booking-settings/team-invites": return invites;
+      case "/flo/booking-settings/team-invites/read":
+        assert.equal(method, "PATCH");
+        for (const invite of invites) if (!body.meetingId || invite._id === body.meetingId) invite.read = true;
+        return {read:true};
+      case "/flo/meetings/invited-0": return {...invites[0], callMode:"audio", capabilities:{canManage:false}};
+      case "/flo/booking-settings/appointments": return {bookings:[appointment]};
+      case "/flo/booking-settings/appointments/future-appointment/reschedule":
+        assert.equal(body.revision, appointment.revision);
+        assert.ok(body.timeZone);
+        assert.equal(body.startTime, replacement);
+        if (appointment.revision === 1) {
+          appointment = {...appointment, revision:2};
+          throw new Error("That time is no longer available.");
+        }
+        appointment = {...appointment, revision:3, startTime:replacement, slots:[]};
+        return appointment;
+      case "/flo/booking-settings/appointments/future-appointment/cancel":
+        assert.equal(body.revision, 3);
+        appointment = {...appointment, revision:4, status:"cancelled", canChange:false};
+        return appointment;
       case "/flo/meetings/meeting-leo/media/join":
         assert.equal(body.recordingConsent, false);
         return credentials;
@@ -160,9 +212,12 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
         path.includes("/control/") ? "Bearer fake-control" : "Bearer fake-host",
       );
     calls.push(path);
-    return Response.json(
-      route(path, init.body ? JSON.parse(init.body) : undefined),
-    );
+    try {
+      return Response.json(route(path, init.body ? JSON.parse(init.body) : undefined, init.method));
+    } catch (error) {
+      if (error.message !== "That time is no longer available.") throw error;
+      return Response.json({message:error.message}, {status:409});
+    }
   };
   const hosts = Object.fromEntries(
     [
@@ -297,10 +352,77 @@ test("Maya rejoins muted, records from the call controls, admits Leo and reviews
     await press("Who booked this week?");
     assert.ok(calls.includes("/flo/booking-settings/this-week"));
     await press("Meetings");
+    await press("Invitations");
+    await press("Open meeting");
+    assert.equal(tree.root.findAllByType("Switch").length, 1);
+    await press("Back to Meetings");
+    assert.deepEqual(invites.map(item => item.read), [true, false]);
+    await press("Mark all invitations read");
+    assert.deepEqual(invites.map(item => item.read), [true, true]);
     await press("Calendar");
     await press("Next month");
     await press("Upcoming");
+    await press("Manage booking");
+    const slotLabel = load("./bookingTimes").timeLabel(Date.parse(replacement));
+    for (let i = 0; i < 2; i++) {
+      await press("Reschedule booking");
+      await press(slotLabel);
+      await press("Confirm new time");
+    }
+    assert.equal(appointment.startTime,replacement);
+    await press("Cancel booking");
+    await press("Keep booking");
+    assert.equal(appointment.status,"confirmed");
+    await press("Cancel booking");
+    await press("Confirm cancellation");
+    assert.equal(appointment.status,"cancelled");
+    await press("Back to Upcoming");
     await press("Booking page");
+    await edit("Public name", "Maya Studio");
+    await edit("Flo address", "maya-studio");
+    await press("Create private page");
+    assert.equal(bookingProfile.enabled,false);
+    assert.equal(bookingProfile.recordingMode,"off");
+    await press("Add hours for Monday");
+    await press("Add another range");
+    await edit("Monday start 2","16:30");
+    await press("Save weekly hours");
+    assert.equal(bookingProfile.weeklyHours.length,0);
+    assert.ok(tree.root.findAllByType("Text").some(n=>n.props.children==="Monday has overlapping hours."));
+    await edit("Monday start 2","18:00");
+    await edit("Monday end 2","20:00");
+    await press("Change time zone");
+    await edit("Time zone","America/New_York");
+    await press("Copy Monday to Tue–Fri");
+    await press("Save weekly hours");
+    assert.equal(bookingProfile.weeklyHours.length,10);
+    assert.equal(bookingProfile.weeklyZone,"America/New_York");
+    await press("Publish booking page");
+    assert.equal(bookingProfile.enabled,true);
+    await press("Back to Meetings");
+    await press("Booking page");
+    await press("Make page private");
+    assert.equal(bookingProfile.enabled,false);
+    assert.equal(bookingProfile.weeklyHours.length,10);
+    await press("Add a one-off time");
+    await press("Later dates");
+    const time = tree.root.findAllByType("Pressable").find(n =>
+      n.props.accessibilityState?.selected === false && /\d[:.]\d{2}/.test(n.props.accessibilityLabel));
+    assert.ok(time);
+    await press(time.props.accessibilityLabel);
+    await press("Add time");
+    assert.ok(tree.root.findAllByType("Text").some(n => n.props.children === "That time is no longer available."));
+    await press("Add time");
+    assert.equal(bookingProfile.slots.length, 1);
+    await press("Back to Meetings");
+    await press("Booking page");
+    const remove = tree.root.findAllByType("Pressable").find(n => n.props.accessibilityLabel?.startsWith("Remove ")).props.accessibilityLabel;
+    await press(remove);
+    await press("Keep time");
+    assert.equal(bookingProfile.slots.length, 1);
+    await press(remove);
+    await press("Confirm removal");
+    assert.equal(bookingProfile.slots.length, 0);
     await press("Back to Meetings");
     await press("Enter room early");
     assert.equal(awakeRooms, 0);
